@@ -25,3 +25,4 @@ const ctx = (() => {
 })();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('DOMContentLoaded',()=>{const m=$('authM');if(m)m.onclick=e=>{if(e.target===m)m.classList.remove('on')}});
+(()=>{const f=sb.from.bind(sb);sb.from=t=>{const q=f(t);if(t==='events'){const i=q.insert.bind(q);q.insert=(...a)=>i(...a).then(r=>r)}return q}})();
