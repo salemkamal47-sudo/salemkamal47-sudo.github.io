@@ -57,7 +57,7 @@ async function init(){
 }
 async function load(){
   const [e,v,a,u,c,s]=await Promise.all([sb.from('events').select('*').order('created_at',{ascending:false}).limit(1000),sb.from('videos').select('*').order('publish_at',{ascending:false}),
-    sb.from('ads').select('*').order('created_at'),sb.from('profiles').select('*'),sb.from('comments').select('*').order('created_at',{ascending:false}).limit(40),sb.rpc('admin_stats')]);
+    sb.from('ads').select('*').order('created_at'),sb.from('profiles').select('*').eq('anon',false),sb.from('comments').select('*').order('created_at',{ascending:false}).limit(40),sb.rpc('admin_stats')]);
   events=e.data||[];videos=v.data||[];ads=a.data||[];users=u.data||[];comments=c.data||[];stats=s.data||{};draw();
 }
 const pub=v=>new Date(v.publish_at)<=new Date();

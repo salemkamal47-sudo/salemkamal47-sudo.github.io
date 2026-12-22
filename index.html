@@ -25,14 +25,22 @@
 <script>
 let me=null,seen=new Set(),fav=new Set(),liked=new Set(),prog=new Map(),ads=[],cfg={ad_enabled:'true'},videos=[],signup=false,S=null,timer=null,ytp=null,pend=null,away=0,pv=null,q='',cat='الكل',sort='new',capTok='',wid=null;
 const base=()=>({source:ctx.source,device:ctx.device,country:ctx.country,device_id:ctx.did});
-const log=(type,v,extra={})=>sb.from('events').insert({user_id:me.id,user_name:me.name,video_id:v.id,video_title:v.title,type,...base(),...extra});
+const log=(type,v,extra={})=>sb.from('events').insert({user_id:me.id,user_name:me.name,video_id:v.id,video_title:v.title,type,...base(),...extra}).then(r=>r);
 const isNew=v=>Date.now()-new Date(v.publish_at)<3*864e5;
+let anonP=null;
+function ensureUser(){   // الزائر يبدأ فوراً بحساب مجهول، ونشاطه ينتقل لحسابه لو سجّل بعدين
+  return anonP||(anonP=(async()=>{
+    const {data,error}=await sb.auth.signInAnonymously();
+    anonP=null; if(error||!data?.user){toast('تعذر البدء، جرّب تاني.');return false}
+    me={id:data.user.id,name:'زائر '+data.user.id.slice(0,4),role:'user',banned:false,anon:true};return true})());
+}
 const needsAd=v=>cfg.ad_enabled==='true'&&v.ad_enabled&&ads.length&&!seen.has(v.id);
 
 async function init(){
   me=await getProfile();
   if(me?.banned){await sb.auth.signOut();alert('تم إيقاف هذا الحساب.');location.reload();return}
-  $('authBtn').textContent=me?'خروج':'دخول'; $('who').textContent=me?me.name:''; $('adm').style.display=me?.role==='admin'?'':'none';
+  $('authBtn').textContent=me&&!me.anon?'خروج':'دخول'; $('who').textContent=me&&!me.anon?me.name:''; $('adm').style.display=me?.role==='admin'?'':'none';
+  if(me&&!me.anon&&!sessionStorage.getItem('claimed')){sessionStorage.setItem('claimed','1');await sb.rpc('claim_device',{did:ctx.did})}   // ينقل نشاط الزائر لحسابه بعد التسجيل
   const [st,ad,v]=await Promise.all([sb.from('settings').select('*'),sb.from('ads').select('*').eq('active',true),sb.from('videos').select('*').order('publish_at',{ascending:false})]);
   (st.data||[]).forEach(r=>cfg[r.key]=r.value); ads=ad.data||[]; videos=v.data||[];
   if(me){const [s,f,l,p]=await Promise.all([sb.from('ad_seen').select('video_id').eq('user_id',me.id),sb.from('favorites').select('video_id').eq('user_id',me.id),sb.from('likes').select('video_id').eq('user_id',me.id),sb.from('progress').select('*').eq('user_id',me.id)]);
@@ -55,18 +63,18 @@ function render(){
   $('empty').style.display=list.length||pins.length?'none':'block';
   $('grid').innerHTML=(pins.length||cont.length?'':'')+list.map(v=>card(v)).join('');
   document.querySelectorAll('.chip[data-c]').forEach(b=>b.onclick=()=>{cat=b.dataset.c;render()});
-  document.querySelectorAll('.card').forEach(c=>{const f=()=>clickVideo(videos.find(v=>v.id===c.dataset.id));c.onclick=f;c.onkeydown=e=>e.target===c&&e.key==='Enter'&&f()});
+  document.querySelectorAll('.card').forEach(c=>{const f=()=>clickVideo(videos.find(v=>v.id===c.dataset.id));c.onclick=f;c.onkeydown=e=>{if(e.target===c&&e.key==='Enter')f()}});
   document.querySelectorAll('.fav').forEach(b=>b.onclick=e=>{e.stopPropagation();toggleFav(b.dataset.f)});
 }
 $('q').oninput=e=>{q=e.target.value.toLowerCase();render()}; $('so').onchange=e=>{sort=e.target.value;render()};
-function toggleFav(id){
-  if(!me)return openAuth();
+async function toggleFav(id){
+  if(!me&&!(await ensureUser()))return;
   if(fav.has(id)){fav.delete(id);sb.from('favorites').delete().eq('user_id',me.id).eq('video_id',id).then(()=>{})}else{fav.add(id);sb.from('favorites').insert({user_id:me.id,video_id:id}).then(()=>{})}
   render();
 }
 
 async function clickVideo(v){
-  if(!me)return openAuth();
+  if(!me&&!(await ensureUser()))return;
   if(needsAd(v)){
     const {data:due}=await sb.rpc('ad_due');               // الحد الأقصى بالساعة + كل كام فيديو + فترة الراحة
     if(due){if(S)stop();pv=v;return $('adM').classList.add('on')}
@@ -137,7 +145,7 @@ async function loadComments(v){
   $('cms').innerHTML='';const {data}=await sb.from('comments').select('*').eq('video_id',v.id).order('created_at',{ascending:false}).limit(30);
   if(S&&S.v.id===v.id)$('cms').innerHTML=(data||[]).map(cmHtml).join('')||'<p class="empty">كن أول من يعلّق.</p>';
 }
-$('cmF').onsubmit=async e=>{e.preventDefault();if(!S)return;const body=$('cmT').value.trim();if(!body)return;
+$('cmF').onsubmit=async e=>{e.preventDefault();if(!S)return;if(me.anon){toast('سجّل حساب عشان تقدر تعلّق.');return openAuth()}const body=$('cmT').value.trim();if(!body)return;
   const {data,error}=await sb.from('comments').insert({video_id:S.v.id,user_id:me.id,user_name:me.name,body}).select().single();
   if(error)return toast('تعذر نشر التعليق');$('cmT').value='';$('cms').querySelector('.empty')?.remove();$('cms').insertAdjacentHTML('afterbegin',cmHtml(data))};
 $('likeB').onclick=async()=>{if(!S)return;const v=S.v;
@@ -148,8 +156,8 @@ $('likeB').onclick=async()=>{if(!S)return;const v=S.v;
 function openAuth(){$('authM').classList.add('on');
   if(CFG.TURNSTILE_SITEKEY&&!CFG.TURNSTILE_SITEKEY.startsWith('YOUR')&&window.turnstile&&wid===null)wid=turnstile.render('#cf',{sitekey:CFG.TURNSTILE_SITEKEY,callback:t=>capTok=t,'expired-callback':()=>capTok=''})}
 const capOn=()=>CFG.TURNSTILE_SITEKEY&&!CFG.TURNSTILE_SITEKEY.startsWith('YOUR');
-$('authBtn').onclick=()=>me?sb.auth.signOut().then(()=>location.reload()):openAuth();
-$('authM').onclick=e=>e.target.id==='authM'&&$('authM').classList.remove('on');
+$('authBtn').onclick=()=>me&&!me.anon?sb.auth.signOut().then(()=>location.reload()):openAuth();
+$('authM').onclick=e=>{if(e.target.id==='authM')$('authM').classList.remove('on')};
 $('sw').onclick=()=>{signup=!signup;$('nm').style.display=signup?'':'none';$('cons').style.display=signup?'':'none';$('authT').textContent=signup?'إنشاء حساب':'تسجيل الدخول';$('sw').textContent=signup?'عندي حساب':'معنديش حساب'};
 $('authF').onsubmit=async e=>{e.preventDefault();$('err').textContent='';
   if(signup&&!$('cb').checked)return $('err').textContent='لازم توافق على الشروط وسياسة الخصوصية.';

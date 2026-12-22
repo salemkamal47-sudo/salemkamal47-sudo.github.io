@@ -7,7 +7,7 @@ function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';cle
 async function getProfile(){
   const {data:{session}} = await sb.auth.getSession(); if(!session) return null;
   const u = session.user, {data} = await sb.from('profiles').select('*').eq('id',u.id).single();
-  return {id:u.id, name:data?.name || u.user_metadata?.name || u.email, role:data?.role || 'user', banned:!!data?.banned};
+  return {id:u.id, name:data?.name || u.user_metadata?.name || u.email, role:data?.role || 'user', banned:!!data?.banned, anon:!!u.is_anonymous};
 }
 // سياق الزائر: مصدر + جهاز + دولة تقريبية + معرّف جهاز (لكشف الحسابات المتعددة)
 const ctx = (() => {
@@ -24,5 +24,3 @@ const ctx = (() => {
   return c;
 })();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('DOMContentLoaded',()=>{const m=$('authM');if(m)m.onclick=e=>{if(e.target===m)m.classList.remove('on')}});
-(()=>{const f=sb.from.bind(sb);sb.from=t=>{const q=f(t);if(t==='events'){const i=q.insert.bind(q);q.insert=(...a)=>i(...a).then(r=>r)}return q}})();
